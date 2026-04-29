@@ -3,20 +3,28 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: FoodGenieX API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: recommend
+    description: Recipe recommendation
+  - name: ingredients
+    description: Ingredient search and autocomplete
+  - name: profile
+    description: Anonymous user preferences
+  - name: recipes
+    description: Recipe browsing
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
+      description: Returns server health status and seeded recipe count
       responses:
         "200":
           description: Healthy
@@ -24,6 +32,122 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /v1/recommend:
+    post:
+      operationId: recommendRecipes
+      tags: [recommend]
+      summary: Recommend recipes from a list of ingredients
+      description: Runs hybrid Jaccard + cosine similarity scoring with regional re-ranking and caching.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecommendRequest"
+      responses:
+        "200":
+          description: A ranked list of recipe matches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecommendResponse"
+
+  /v1/ingredients/search:
+    get:
+      operationId: searchIngredients
+      tags: [ingredients]
+      summary: Fuzzy search ingredient names
+      description: Returns up to 8 fuzzy matches for autocomplete.
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Matching ingredient suggestions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngredientSearchResponse"
+
+  /v1/profile:
+    get:
+      operationId: getProfile
+      tags: [profile]
+      summary: Get the current anonymous profile
+      description: Reads the cookie-keyed user preference (region, cuisine, dietary).
+      responses:
+        "200":
+          description: Current profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+    post:
+      operationId: updateProfile
+      tags: [profile]
+      summary: Update the anonymous profile
+      description: Saves region, cuisine, and dietary preferences for the cookie-keyed session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+
+  /v1/recipes/featured:
+    get:
+      operationId: getFeaturedRecipes
+      tags: [recipes]
+      summary: Get featured recipes
+      description: A curated set of recipes to showcase the catalog before any search.
+      responses:
+        "200":
+          description: Featured recipes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeaturedRecipesResponse"
+
+  /v1/recipes/stats:
+    get:
+      operationId: getRecipeStats
+      tags: [recipes]
+      summary: Recipe catalog stats
+      description: Aggregate counts grouped by cuisine and difficulty for landing-page badges.
+      responses:
+        "200":
+          description: Recipe stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeStatsResponse"
+
+  /v1/recipes/trending-ingredients:
+    get:
+      operationId: getTrendingIngredients
+      tags: [ingredients]
+      summary: Trending / pantry-staple ingredients
+      description: Returns the most commonly used ingredients across the catalog (great for pantry suggestions).
+      responses:
+        "200":
+          description: Trending ingredients
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrendingIngredientsResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +155,322 @@ components:
       properties:
         status:
           type: string
+        recipesSeeded:
+          type: integer
       required:
         - status
+        - recipesSeeded
 
+    Region:
+      type: string
+      enum:
+        - North India
+        - South India
+        - Mediterranean
+        - Mexican
+        - Chinese
+        - Italian
+        - Thai
+        - Global
+
+    Difficulty:
+      type: string
+      enum: [easy, medium, hard]
+
+    Dietary:
+      type: string
+      enum: [all, vegetarian, vegan, non-veg]
+
+    RecommendFilters:
+      type: object
+      properties:
+        maxPrepTime:
+          type: integer
+          minimum: 5
+          maximum: 240
+        dietary:
+          $ref: "#/components/schemas/Dietary"
+        difficulty:
+          type: string
+          enum: [all, easy, medium, hard]
+
+    RecommendRequest:
+      type: object
+      properties:
+        ingredients:
+          type: array
+          items:
+            type: string
+          minItems: 1
+        region:
+          $ref: "#/components/schemas/Region"
+        cuisinePreference:
+          type: string
+        filters:
+          $ref: "#/components/schemas/RecommendFilters"
+      required:
+        - ingredients
+
+    CorrectedIngredient:
+      type: object
+      properties:
+        raw:
+          type: string
+        corrected:
+          type: string
+        confidence:
+          type: number
+        wasAliasResolved:
+          type: boolean
+      required:
+        - raw
+        - corrected
+        - confidence
+        - wasAliasResolved
+
+    RecipeMatch:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        slug:
+          type: string
+        matchScore:
+          type: number
+          description: Final score 0..1
+        confidenceLabel:
+          type: string
+          enum: [Strong match, Good match, Partial match, Weak match]
+        matchedIngredients:
+          type: array
+          items:
+            type: string
+        missingIngredients:
+          type: array
+          items:
+            type: string
+        prepTime:
+          type: integer
+        difficulty:
+          $ref: "#/components/schemas/Difficulty"
+        cuisineType:
+          type: string
+        regionTag:
+          $ref: "#/components/schemas/Region"
+        dietary:
+          $ref: "#/components/schemas/Dietary"
+        instructions:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        imageEmoji:
+          type: string
+      required:
+        - id
+        - title
+        - slug
+        - matchScore
+        - confidenceLabel
+        - matchedIngredients
+        - missingIngredients
+        - prepTime
+        - difficulty
+        - cuisineType
+        - regionTag
+        - dietary
+        - instructions
+        - description
+        - imageEmoji
+
+    RecommendResponse:
+      type: object
+      properties:
+        cacheHit:
+          type: boolean
+        correctedIngredients:
+          type: array
+          items:
+            $ref: "#/components/schemas/CorrectedIngredient"
+        recipes:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipeMatch"
+        totalCandidates:
+          type: integer
+        elapsedMs:
+          type: integer
+      required:
+        - cacheHit
+        - correctedIngredients
+        - recipes
+        - totalCandidates
+        - elapsedMs
+
+    IngredientSuggestion:
+      type: object
+      properties:
+        name:
+          type: string
+        score:
+          type: number
+        category:
+          type: string
+      required:
+        - name
+        - score
+        - category
+
+    IngredientSearchResponse:
+      type: object
+      properties:
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/IngredientSuggestion"
+      required:
+        - suggestions
+
+    Profile:
+      type: object
+      properties:
+        region:
+          $ref: "#/components/schemas/Region"
+        cuisinePreference:
+          type: string
+        dietary:
+          $ref: "#/components/schemas/Dietary"
+        savedIngredients:
+          type: array
+          items:
+            type: string
+      required:
+        - savedIngredients
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        region:
+          $ref: "#/components/schemas/Region"
+        cuisinePreference:
+          type: string
+        dietary:
+          $ref: "#/components/schemas/Dietary"
+        savedIngredients:
+          type: array
+          items:
+            type: string
+
+    FeaturedRecipe:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        slug:
+          type: string
+        cuisineType:
+          type: string
+        regionTag:
+          $ref: "#/components/schemas/Region"
+        difficulty:
+          $ref: "#/components/schemas/Difficulty"
+        prepTime:
+          type: integer
+        imageEmoji:
+          type: string
+        description:
+          type: string
+        keyIngredients:
+          type: array
+          items:
+            type: string
+      required:
+        - id
+        - title
+        - slug
+        - cuisineType
+        - regionTag
+        - difficulty
+        - prepTime
+        - imageEmoji
+        - description
+        - keyIngredients
+
+    FeaturedRecipesResponse:
+      type: object
+      properties:
+        recipes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FeaturedRecipe"
+      required:
+        - recipes
+
+    CuisineCount:
+      type: object
+      properties:
+        cuisine:
+          type: string
+        count:
+          type: integer
+        emoji:
+          type: string
+      required: [cuisine, count, emoji]
+
+    DifficultyCount:
+      type: object
+      properties:
+        difficulty:
+          $ref: "#/components/schemas/Difficulty"
+        count:
+          type: integer
+      required: [difficulty, count]
+
+    RecipeStatsResponse:
+      type: object
+      properties:
+        totalRecipes:
+          type: integer
+        totalIngredients:
+          type: integer
+        averagePrepTime:
+          type: integer
+        byCuisine:
+          type: array
+          items:
+            $ref: "#/components/schemas/CuisineCount"
+        byDifficulty:
+          type: array
+          items:
+            $ref: "#/components/schemas/DifficultyCount"
+      required:
+        - totalRecipes
+        - totalIngredients
+        - averagePrepTime
+        - byCuisine
+        - byDifficulty
+
+    TrendingIngredient:
+      type: object
+      properties:
+        name:
+          type: string
+        usedInRecipes:
+          type: integer
+        category:
+          type: string
+      required: [name, usedInRecipes, category]
+
+    TrendingIngredientsResponse:
+      type: object
+      properties:
+        ingredients:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrendingIngredient"
+      required: [ingredients]

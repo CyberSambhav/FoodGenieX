@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "FoodGenieX"
+version = "1.0.0"
+id = "artifacts/foodgeniex"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23992
+
+[services.development]
+run = "pnpm --filter @workspace/foodgeniex run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/foodgeniex", "run", "build" ]
+publicDir = "artifacts/foodgeniex/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23992"
+BASE_PATH = "/"

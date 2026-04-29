@@ -1,0 +1,300 @@
+Build a full-stack web application called FoodGenieX — an AI-driven, ingredient-based 
+culinary recommendation system. The app must be fully functional and production-ready 
+within a single Replit environment.
+
+═══════════════════════════════════════════
+🎨 THEME & UI AESTHETIC
+═══════════════════════════════════════════
+
+The UI must feel like a vibrant farmers market — inspired by the colours of fresh 
+vegetables and fruits. Use this exact colour palette:
+
+  Primary background:    #FFFDF5  (warm off-white like fresh dough)
+  Card surfaces:         #FFFFFF
+  Accent 1 (Tomato red): #E8402A  — buttons, CTAs, badges
+  Accent 2 (Mango amber):#F5A623  — highlights, match scores, progress bars
+  Accent 3 (Herb green): #3D8B37  — success states, tags, confidence badges
+  Accent 4 (Blueberry):  #4A3FA0  — headings, selected states
+  Accent 5 (Lemon):      #FFD93D  — hover glows, background chips
+  Text primary:          #1A1A1A
+  Text secondary:        #5A5A5A
+  Border:                #E8E0D0
+
+Typography: Use Google Font "Nunito" (rounded, friendly). Headings in 700 weight. 
+Body in 400. Import via: https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700&display=swap
+
+The overall feel should be: colourful, playful, appetising — like a Michelin-starred 
+menu meets a street food festival. Use subtle food-themed SVG illustrations (herbs, 
+chilli peppers, lemons) as decorative background elements on the landing page.
+
+═══════════════════════════════════════════
+🗂️ PROJECT STRUCTURE
+═══════════════════════════════════════════
+
+foodgeniex/
+├── backend/
+│   ├── app.py                  # Flask entry point
+│   ├── config.py               # Environment config
+│   ├── routes/
+│   │   ├── v1/
+│   │   │   ├── recommend.py    # POST /api/v1/recommend
+│   │   │   ├── ingredients.py  # GET /api/v1/ingredients/search
+│   │   │   └── profile.py      # GET/POST /api/v1/profile
+│   ├── modules/
+│   │   ├── ingredient_processor.py  # Fuzzy logic + alias resolution
+│   │   ├── similarity_engine.py     # Jaccard + Cosine similarity
+│   │   ├── culinary_intelligence.py # Regional re-ranking
+│   │   └── cache_manager.py         # Redis cache wrapper
+│   ├── models/
+│   │   ├── recipe.py
+│   │   ├── ingredient.py
+│   │   └── user_preference.py
+│   └── data/
+│       ├── seed_recipes.py     # DB seeder with 100+ recipes
+│       └── ingredient_aliases.json
+├── frontend/
+│   ├── index.html
+│   ├── app.js
+│   └── styles.css
+├── requirements.txt
+└── .env.example
+
+═══════════════════════════════════════════
+🛠️ TECH STACK (implement all of these)
+═══════════════════════════════════════════
+
+BACKEND:
+  - Python 3.10+
+  - Flask 3.x with Flask-CORS enabled
+  - SQLAlchemy ORM (use SQLite for Replit compatibility, schema-ready for PostgreSQL)
+  - thefuzz[speedup] — Levenshtein fuzzy string matching
+  - scikit-learn — TF-IDF vectorizer + cosine_similarity
+  - pandas + numpy — dataset manipulation and vector operations
+  - nltk — tokenization and stopword removal
+  - flask-caching with SimpleCache (Redis-compatible interface, use SimpleCache on Replit)
+  - python-dotenv — environment management
+  - uuid — anonymous session/cookie profile IDs
+
+FRONTEND:
+  - Vanilla HTML5, CSS3, JavaScript (ES6+) — no framework needed
+  - Fetch API for all backend calls
+  - CSS custom properties (variables) for the full colour palette
+  - CSS Grid + Flexbox layouts
+  - Smooth CSS transitions (0.3s ease) on all interactive elements
+
+DATABASE:
+  - SQLite (via SQLAlchemy) — tables: Recipe, Ingredient, IngredientAlias, 
+    RecipeIngredient (junction), UserPreference
+  - Seed with at least 100 diverse recipes spanning: North Indian, South Indian, 
+    Chinese, Mediterranean, Mexican, Thai, Italian
+
+═══════════════════════════════════════════
+🧠 CORE MODULES — implement each precisely
+═══════════════════════════════════════════
+
+MODULE 1 — INGREDIENT PROCESSOR (ingredient_processor.py)
+  - Accept raw text input (comma-separated or one per line)
+  - Tokenise using nltk, remove stop words
+  - For each token, run thefuzz process.extractOne() against 
+    the INGREDIENT.name column. Accept matches above score 80.
+  - If no direct match, check INGREDIENT_ALIAS table for synonym resolution 
+    (e.g. "coriander" → "cilantro", "corn flour" → "cornstarch")
+  - Return a list of standardised ingredient objects with match_confidence (0–100)
+  - Log raw input + cleaned output per session
+
+MODULE 2 — HYBRID SIMILARITY ENGINE (similarity_engine.py)
+  - Jaccard Similarity: compute |A ∩ B| / |A ∪ B| between user ingredients 
+    and each recipe's ingredient list
+  - Cosine Similarity: use scikit-learn TfidfVectorizer to vectorise ingredient 
+    strings. Compute cosine_similarity between user vector and recipe vectors.
+  - Final score = 0.45 × jaccard_score + 0.55 × cosine_score
+  - Return top 20 candidate recipes sorted by final_score descending
+  - Expose confidence_score (0–100) in the API response for UI display
+
+MODULE 3 — CULINARY INTELLIGENCE LAYER (culinary_intelligence.py)
+  - Accept top 20 candidates + user's region (e.g. "North India", "South India", 
+    "Mediterranean", "Mexican") from UserPreference store
+  - Apply a REGION_BOOST of +0.15 to final_score if recipe.region_tag matches 
+    user region
+  - Apply a CUISINE_BOOST of +0.10 if recipe.cuisine_type matches user's 
+    saved cuisine preference
+  - Re-sort results after boosts and return top 10
+  - Ensure boost never pushes score above 1.0 (cap at 1.0)
+
+MODULE 4 — CACHE MANAGER (cache_manager.py)
+  - Use flask-caching SimpleCache
+  - Cache key = MD5 hash of sorted ingredient list + region string
+  - TTL = 3600 seconds (1 hour)
+  - On cache hit: return cached result immediately, skip all ML computation
+  - On cache miss: run full pipeline, store result, return to user
+  - Add a cache_hit: true/false flag in API response for debugging
+
+═══════════════════════════════════════════
+📡 API DESIGN (all routes under /api/v1/)
+═══════════════════════════════════════════
+
+POST /api/v1/recommend
+  Request body:
+  {
+    "ingredients": ["tomato", "pneer", "onion"],   // raw, can have typos
+    "region": "North India",                        // optional
+    "cuisine_preference": "Indian",                 // optional
+    "filters": {
+      "max_prep_time": 30,                          // minutes, optional
+      "dietary": "vegetarian",                      // optional
+      "difficulty": "easy"                          // optional
+    }
+  }
+  
+  Response:
+  {
+    "cache_hit": false,
+    "corrected_ingredients": ["tomato", "paneer", "onion"],
+    "recipes": [
+      {
+        "id": 1,
+        "title": "Paneer Butter Masala",
+        "match_score": 0.87,
+        "confidence_label": "Strong match",
+        "matched_ingredients": ["paneer", "tomato", "onion"],
+        "missing_ingredients": ["cream", "cashew"],
+        "prep_time": 25,
+        "difficulty": "medium",
+        "cuisine_type": "North Indian",
+        "region_tag": "North India",
+        "instructions": "...",
+        "image_emoji": "🍛"
+      }
+    ]
+  }
+
+GET /api/v1/ingredients/search?q=tom
+  Returns fuzzy-matched ingredient suggestions for autocomplete (top 8 results)
+
+GET /api/v1/profile
+POST /api/v1/profile
+  Store/retrieve UserPreference (region, cuisine, dietary) keyed by cookie UUID.
+  No login required. Use browser cookie for anonymous session.
+
+═══════════════════════════════════════════
+🎨 FRONTEND SCREENS (build all 3)
+═══════════════════════════════════════════
+
+SCREEN 1 — LANDING / INGREDIENT INPUT PAGE
+  Layout: Full-width hero with animated food-themed SVG background (floating 
+  vegetables, herbs, chilli). Centre-aligned.
+  
+  - Large heading: "What's in your kitchen? 🍳"
+  - Subheading: "Type your ingredients and we'll find what you can cook."
+  - Ingredient input area: tag-style input (type ingredient → press Enter → 
+    becomes a colourful pill/chip). Chips in Tomato red, Herb green, Mango amber 
+    cycling. Each chip has an ✕ to remove.
+  - Autocomplete dropdown below input — shows fuzzy suggestions from 
+    GET /api/v1/ingredients/search as user types (debounced 300ms)
+  - Region selector: dropdown with options: "North India", "South India", 
+    "Mediterranean", "Mexican", "Chinese", "Italian", "Thai", "Global"
+  - Cuisine preference dropdown (same options)
+  - Optional filters accordion: max prep time slider (5–90 min), dietary 
+    toggle (All / Vegetarian / Vegan / Non-veg), difficulty (All / Easy / Medium / Hard)
+  - Large CTA button: "Find Recipes 🔍" in Tomato red. On click → POST 
+    /api/v1/recommend → transition to results screen.
+  - Subtle animation: the CTA button has a shimmer effect on hover using 
+    CSS keyframes.
+  - Show "corrected ingredients" notification if any typos were fixed 
+    (e.g. "✅ We corrected: pneer → paneer")
+
+SCREEN 2 — RESULTS PAGE
+  Layout: 2-column grid on desktop, 1-column on mobile.
+  
+  - Results header: "10 recipes found for your kitchen 🥘" 
+  - Each recipe card contains:
+      • Large emoji (image_emoji field) in a coloured circle (alternating 
+        accent colours)
+      • Recipe title (Nunito 700, 18px)
+      • Match score bar: horizontal progress bar in Mango amber, 
+        0–100% filled. Label: "87% match" in Herb green badge.
+      • Confidence label badge (Strong / Good / Partial match)
+      • ✅ Matched ingredients listed as small green chips
+      • ⚠️ Missing ingredients listed as small grey chips
+      • Prep time pill (e.g. "⏱ 25 min"), Difficulty pill, Cuisine pill
+      • "View Full Recipe →" button in Tomato red
+  - Sort bar above results: "Sort by: Best Match | Prep Time | Difficulty"
+  - Cache indicator: small pill at top right: "⚡ Instant result" if 
+    cache_hit: true, else "🧠 AI computed"
+  - "← Search again" button at top left
+
+SCREEN 3 — RECIPE DETAIL MODAL
+  Triggered by "View Full Recipe" click. Full-screen modal overlay with:
+  - Recipe title + emoji hero header (Blueberry background, white text)
+  - Meta pills row: prep time, difficulty, cuisine, region
+  - "Ingredients needed" section: two columns — "You have ✅" and "You need ⚠️"
+  - Step-by-step instructions: numbered list with each step in a card, 
+    Mango amber step number circle on the left
+  - "Match confidence: 87%" circular progress ring in Herb green (CSS/SVG)
+  - Close button (✕) top-right corner
+  - Smooth slide-up animation on open (CSS transform + opacity)
+
+═══════════════════════════════════════════
+🌱 DATABASE SEEDING — seed_recipes.py
+═══════════════════════════════════════════
+
+Seed at least 100 recipes. Each must have:
+  - title, instructions (5+ steps), prep_time (int, minutes), 
+    difficulty (easy/medium/hard), cuisine_type, region_tag, image_emoji
+  - A list of ingredient names (linked via RecipeIngredient junction)
+
+Include diverse recipes across: butter chicken, dal tadka, masala dosa, 
+biryani, pav bhaji, pasta arrabbiata, margherita pizza, tacos al pastor, 
+pad thai, sushi rolls, moussaka, shakshuka, falafel wrap, tom yum soup, 
+kung pao chicken — and 85 more.
+
+Seed the INGREDIENT_ALIAS table with at least 40 synonym pairs:
+  "cilantro" → "coriander", "cornstarch" → "corn flour", 
+  "eggplant" → "brinjal", "zucchini" → "courgette", 
+  "bell pepper" → "capsicum", "scallions" → "spring onions", etc.
+
+═══════════════════════════════════════════
+⚙️ requirements.txt
+═══════════════════════════════════════════
+
+flask>=3.0.0
+flask-cors>=4.0.0
+flask-caching>=2.1.0
+sqlalchemy>=2.0.0
+thefuzz[speedup]>=0.22.0
+scikit-learn>=1.4.0
+pandas>=2.2.0
+numpy>=1.26.0
+nltk>=3.8.0
+python-dotenv>=1.0.0
+
+═══════════════════════════════════════════
+🚀 STARTUP
+═══════════════════════════════════════════
+
+On first run, app.py must:
+  1. Create all DB tables via SQLAlchemy
+  2. Check if Recipe table is empty → if yes, run seed_recipes.py automatically
+  3. Download nltk stopwords corpus if not cached
+  4. Start Flask on host 0.0.0.0, port 3000 (Replit default)
+
+Add a /health endpoint that returns {"status": "ok", "recipes_seeded": N}
+
+The app must run with a single click of the Replit Run button. No manual 
+setup steps required. All imports must be handled gracefully with try/except 
+fallbacks and helpful error messages in the console.
+
+═══════════════════════════════════════════
+✅ QUALITY REQUIREMENTS
+═══════════════════════════════════════════
+
+- All API responses must be JSON with consistent structure
+- All errors return {"error": "message", "code": 4xx} — never expose stack traces
+- Input sanitisation: strip HTML tags from all user inputs before processing
+- Fuzzy match threshold: only accept matches with score ≥ 80 (configurable in config.py)
+- Mobile-first CSS: all screens fully usable on 375px viewport
+- No external UI libraries (no Bootstrap, no Tailwind) — pure CSS with custom properties
+- All CSS colours defined as custom properties on :root
+- Smooth page transitions between screens using CSS opacity + transform animations
+- The app must feel fast: show a loading skeleton/spinner on the results screen 
+  while the API call is in progress
